@@ -1,96 +1,79 @@
 # Plugdeck
 
-Plugdeck is retired. The former modules now live as focused services:
+A Rust web hub for small self-hosted tools: a password-protected home page with a notes module, an agents module and a download module, on SQLite.
 
-- Motehold for notes.
-- Mobailmux for agent lanes and `mbx`.
-- YTDLP Web for the yt-dlp queue.
+Plugdeck is retired. Its modules now live in separate services, so new deployments do not use it. The repository is kept for history and migration reference.
 
-This repository remains available for history and migration reference. New
-deployments should use the split services instead of adding more modules here.
 
-Plugdeck is not a public internet gateway. If you keep an old instance running
-during migration, keep it private, use an app password, and do not commit local
-config, databases, downloads, or logs.
+## Layout
 
-## Run
+- `src/main.rs`: The server, the sign-in, the command-line subcommands and most of the modules' pages.
+- `src/modules.rs`: The module list and the routes that the home page builds from it.
+- `src/db_migrations.rs`: The SQLite schema versions.
+- `src/codex_reset_ledger.rs`: The ledger of usage-reset credits, with its tests.
+- `src/page.css`: The stylesheet, included in the binary.
+- `scripts/mbx`: A shell script that loads the settings file named by `PLUGDECK_ENV_FILE`.
+- `systemd/plugdeck.service`: An example unit file.
+- `docs-security.md`: The security notes and the public-audit command.
+
+
+## Status
+
+| Check                                 | Linux | macOS | Windows |
+|---------------------------------------|-------|-------|---------|
+| `cargo test --locked` (20 tests)      | Y     | N     | N       |
+| `cargo fmt --check`                   | N     | N     | N       |
+| `cargo run -- audit-public`           | N     | N     | N       |
+| `plugdeck serve` in a browser         | N     | N     | N       |
+
+N: not run there. The first build compiles every dependency, so it is not a two-minute check; the test run above was done once, from a clean build directory outside the repository. The server was not started.
+
+
+## Use
+
+Plugdeck reads its settings from environment variables. Keep them in a file that git ignores.
+
+| Variable | Default | Does |
+|----------|---------|------|
+| `PLUGDECK_PASSWORD_HASH` | none | The sign-in password as an Argon2 hash. Required, unless `PLUGDECK_AUTH_DISABLED=1`. |
+| `PLUGDECK_COOKIE_SECRET` | random per start | At least 32 bytes, as hex. |
+| `PLUGDECK_BIND` | `127.0.0.1:8789` | The address and port to listen on. |
+| `PLUGDECK_DB` | see `Config::from_env` | The SQLite file. |
+| `PLUGDECK_LINKS_FILE` | none | A TOML file of `[[link]]` entries for the home page. |
 
 ```sh
-cargo run -- hash-password --stdin
+cargo run -- hash-password --stdin       # reads the password from standard input
 PLUGDECK_PASSWORD_HASH='$argon2id$...' cargo run -- serve
 ```
 
-Local config can be supplied with environment variables:
+Other subcommands:
 
-```sh
-PLUGDECK_BIND=127.0.0.1:8789
-PLUGDECK_DB=data/plugdeck.sqlite
-PLUGDECK_DOWNLOAD_DIR=data/downloads
-PLUGDECK_AGENT_DEFAULT_WORKDIR=~
-PLUGDECK_AGENT_UPLOAD_DIR=data/agent-uploads
-PLUGDECK_AGENT_SLOTS=codex
-PLUGDECK_AGENT_CODEX_BIN=codex
-PLUGDECK_AGENT_CODEX_ARGS=--dangerously-bypass-approvals-and-sandbox
-PLUGDECK_LINKS_FILE=plugdeck.local.toml
-PLUGDECK_PASSWORD_HASH='$argon2id$...'
-PLUGDECK_COOKIE_SECRET=<random hex>
-PLUGDECK_YTDLP=yt-dlp
-PLUGDECK_MAX_ACTIVE=1
-```
+- `audit-public`: checks the tracked files for private paths, secret markers and private addresses. `--install-hook` adds it as a Git hook.
+- `mbx`: runs the agent-slot helper.
 
-Keep those values in an ignored `.env`, `plugdeck.local.toml`, or
-`*.local.json` file on your host. Public examples should use placeholders only.
-
-Example links file:
+A links file looks like this:
 
 ```toml
 [[link]]
-name = "Forgejo"
+name = "Example forge"
 url = "http://127.0.0.1:3000"
 category = "Code"
-description = "Private Git forge."
+description = "A Git forge on this machine."
 ```
 
-## Adding Modules
 
-Plugdeck modules are small Rust web apps that share auth, styling, SQLite state,
-and the home menu. Add new module wiring in `src/modules.rs`:
+## Build
 
-- add a `PlugdeckModule` entry with a name, path, stats function, and route
-  registration function
-- keep module state in generic SQLite tables created from `open_db`
-- keep local paths, secrets, service names, and machine-specific settings in
-  ignored config files, not tracked source
-
-The existing Notes, Agents, and YTP Downloader modules are the reference
-patterns for forms, uploads, background jobs, and home menu stats.
-
-## Publishing Safely
-
-Before pushing public changes:
+Rust, edition 2024. SQLite is bundled, so no system library is needed. A release build for a service:
 
 ```sh
-cargo fmt --check
-cargo test
-cargo run -- audit-public
+cargo build --release
+cargo test --locked
 ```
 
-For production use, build a release binary and run the service from a versioned
-artifact path such as `/var/lib/plugroot/releases/plugdeck/current/plugdeck`
-instead of directly from `target/release` inside the Git checkout. Keep the
-checkout as source, and let Plugroot's `release-check`/`doctor --strict` catch
-dirty trees before restarts.
+`docs-security.md` lists the rules for publishing: bind to a private address, keep local config, databases and downloads out of Git, and store the password as a hash.
 
-For local protection, install the Git hooks:
 
-```sh
-cargo run -- audit-public --install-hook
-```
+## License
 
-For host-specific names, domains, or other literal terms that should never be
-published, add one term per line to an ignored denylist:
-
-```text
-docs/private/audit-denylist.txt
-.plugdeck/audit-denylist.txt
-```
+MIT, see `Cargo.toml`.
